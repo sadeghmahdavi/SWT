@@ -1,0 +1,16 @@
+CA2 Review
+
+- Original project source (src/main/java) was not changed.
+- 26 expanded Mockito/JUnit Aircraft tests in AircraftTest.java.
+- 13 JUnit tests on the real components in ComponentsTest.java.
+- Original test file had 6 tests; check any() vs anyDouble() note.
+- Production sources compiled with javac --release 17.
+- 50 behavioral checks passed in an independent, dependency-free harness.
+- Full Maven/JUnit/Mockito execution was not available in the reviewer environment (Maven/JUnit/Mockito dependencies unavailable).
+- Numeric edge case in original code: Double.NaN is accepted as a fuel amount. A dedicated fix is proposed in the review, but NOT automatically applied to source to avoid changing the assignment's supplied code base.
+
+To test the enhanced project on a system with Maven:
+cd CA2
+mvn clean test
+
+All tests should have 0 failures/errors; review target/surefire-reports.
