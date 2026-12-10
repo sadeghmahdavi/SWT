@@ -224,4 +224,94 @@ class EnrollmentStateTest {
         assertEquals(CancelResult.REFUNDED,c.cancel("p"));
         assertEquals(Status.CANCELLED,c.getStatus("p"));
     }
+    @Test
+    void cancelMiddleOfWaitlistPreservesFifo() {
+        CourseEnrollment c = course(1);
+        pending(c,"owner");
+        assertEquals(PaymentResult.PAID,c.pay("owner",true,1));
+        waiting(c,"first");
+        waiting(c,"middle");
+        waiting(c,"last");
+
+        assertEquals(CancelResult.CANCELLED,c.cancel("middle"));
+        assertEquals(Status.CANCELLED,c.getStatus("middle"));
+        assertEquals(Status.WAITLISTED,c.getStatus("first"));
+        assertEquals(Status.WAITLISTED,c.getStatus("last"));
+        assertEquals(Status.ENROLLED,c.getStatus("owner"));
+        assertEquals(List.of("first","last"),c.getWaitlistSnapshot());
+        tail(c,"CANCELLED:middle");
+
+        assertEquals(CancelResult.REFUNDED,c.cancel("owner"));
+        assertEquals(Status.PENDING_PAYMENT,c.getStatus("first"));
+        assertEquals(Status.WAITLISTED,c.getStatus("last"));
+        assertEquals(Status.CANCELLED,c.getStatus("middle"));
+        assertEquals(List.of("last"),c.getWaitlistSnapshot());
+        tail(c,"REFUNDED:owner","PROMOTED:first");
+    }
+
+    @Test
+    void cancelPendingAfterTwoFailures() {
+        CourseEnrollment c = course(1);
+        pending(c,"p");
+        waiting(c,"q");
+        assertEquals(PaymentResult.FAILED,c.pay("p",false,1));
+        assertEquals(PaymentResult.FAILED,c.pay("p",false,2));
+        assertEquals(2,c.getFailedAttempts("p"));
+
+        assertEquals(CancelResult.CANCELLED,c.cancel("p"));
+        assertEquals(Status.CANCELLED,c.getStatus("p"));
+        assertEquals(2,c.getFailedAttempts("p"));
+        assertEquals(0L,c.getLockedUntil("p"));
+        assertEquals(950L,c.getPayableAmount("p"));
+        assertEquals(Status.WAITLISTED,c.getStatus("q"));
+        assertEquals(List.of("q"),c.getWaitlistSnapshot());
+        tail(c,"CANCELLED:p");
+
+        Snapshot after = snapshot(c,"p");
+        assertEquals(PaymentResult.NOT_PAYABLE,c.pay("p",true,3));
+        assertEquals(after,snapshot(c,"p"));
+    }
+
+    @Test
+    void repeatedRelockingRetainsFailuresUntilAcceptedPayment() {
+        CourseEnrollment c = course(1);
+        lock(c,"p"); // f = 3, L = 18
+        assertEquals(PaymentResult.LOCKED,c.pay("p",false,18));
+        assertEquals(4,c.getFailedAttempts("p"));
+        assertEquals(33L,c.getLockedUntil("p"));
+        tail(c,"UNLOCKED:p","PAYMENT_FAILED:p:4","LOCKED:p:33");
+
+        Snapshot before = snapshot(c,"p");
+        assertEquals(PaymentResult.LOCKED,c.pay("p",true,32));
+        assertEquals(before,snapshot(c,"p"));
+        assertEquals(PaymentResult.LOCKED,c.pay("p",false,33));
+        assertEquals(Status.LOCKED,c.getStatus("p"));
+        assertEquals(5,c.getFailedAttempts("p"));
+        assertEquals(48L,c.getLockedUntil("p"));
+        tail(c,"UNLOCKED:p","PAYMENT_FAILED:p:5","LOCKED:p:48");
+
+        assertEquals(PaymentResult.PAID,c.pay("p",true,48));
+        assertEquals(Status.ENROLLED,c.getStatus("p"));
+        assertEquals(0,c.getFailedAttempts("p"));
+        assertEquals(48L,c.getLockedUntil("p"));
+        tail(c,"UNLOCKED:p","PAYMENT_ACCEPTED:p");
+    }
+
+    @Test
+    void newRegistrationCanTakeSeatAfterPendingCancellation() {
+        CourseEnrollment c = course(1);
+        pending(c,"p");
+        waiting(c,"q");
+        assertEquals(CancelResult.CANCELLED,c.cancel("p"));
+        assertEquals(Status.CANCELLED,c.getStatus("p"));
+        assertEquals(Status.WAITLISTED,c.getStatus("q"));
+        assertEquals(List.of("q"),c.getWaitlistSnapshot());
+        tail(c,"CANCELLED:p");
+
+        assertEquals(RegistrationResult.PAYMENT_REQUIRED,c.register(p("new"),2));
+        assertEquals(Status.PENDING_PAYMENT,c.getStatus("new"));
+        assertEquals(Status.WAITLISTED,c.getStatus("q"));
+        assertEquals(List.of("q"),c.getWaitlistSnapshot());
+        tail(c,"CANCELLED:p","PAYMENT_REQUIRED:new:950:2");
+    }
 }
