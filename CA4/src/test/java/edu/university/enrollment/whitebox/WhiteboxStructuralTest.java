@@ -138,4 +138,42 @@ class WhiteboxStructuralTest {
         assertEquals(750L, c.calculatePayableAmount(dTrue));
         assertEquals(850L, c.calculatePayableAmount(dFalse));
     }
+    @Test
+    void tp9_upperAgeBoundary_shortCircuit() {
+        CourseEnrollment c =
+                new CourseEnrollment(1, BASE_PRICE, false);
+
+        Participant p =
+                new Participant("p9", 101, 0, false, false);
+
+        assertEquals(
+                RegistrationResult.REJECTED,
+                c.register(p, NOW)
+        );
+
+        assertEquals(
+                "REJECTED:p9:AGE_OUT_OF_RANGE",
+                c.getAuditLog().get(0)
+        );
+    }
+
+    @Test
+    void tp10_upperScholarshipBoundary_shortCircuit() {
+        CourseEnrollment c =
+                new CourseEnrollment(1, BASE_PRICE, false);
+
+        Participant p = new ScholarshipParticipant(
+                "p10", 25, 0, false, false, 101, false
+        );
+
+        assertEquals(
+                RegistrationResult.REJECTED,
+                c.register(p, NOW)
+        );
+
+        assertEquals(
+                "REJECTED:p10:INVALID_SCHOLARSHIP",
+                c.getAuditLog().get(0)
+        );
+    }
 }
